@@ -1,0 +1,180 @@
+@page "/airos-scan"
+@using AirOSDiscovery.Models
+@using Microsoft.JSInterop
+@inject AirOSDiscovery.Services.IAirosScanner Scanner
+@inject ILogger<AirosScan> _logger
+@inject IJSRuntime JS
+
+<h3>Découverte AirOS (Ping + HTTP/80)</h3>
+
+<div class="mb-3">
+    <label>CIDR</label>
+    <input class="form-control" @bind="Cidr" placeholder="192.168.2.0/24" />
+</div>
+
+<div class="row g-2 mb-3">
+    <div class="col">
+        <label>Ping timeout (ms)</label>
+        <input class="form-control" type="number" @bind="PingTimeoutMs" />
+    </div>
+    <div class="col">
+        <label>HTTP timeout (ms)</label>
+        <input class="form-control" type="number" @bind="HttpTimeoutMs" />
+    </div>
+    <div class="col">
+        <label>Concurrence</label>
+        <input class="form-control" type="number" @bind="MaxConcurrency" />
+    </div>
+</div>
+
+<div class="mb-3">
+    <button class="btn btn-primary me-2" @onclick="StartScan" disabled="@IsRunning">Démarrer</button>
+    <button class="btn btn-outline-danger" @onclick="CancelScan" disabled="@(!IsRunning)">Annuler</button>
+    <button class="btn btn-outline-secondary ms-2" @onclick="ExportJson" disabled="@(Report is null)">Exporter JSON</button>
+</div>
+
+@if (IsRunning)
+{
+    <div class="alert alert-info">
+        Scan en cours: @Done / @Total (@CurrentIp)
+    </div>
+    <div class="progress">
+        <div class="progress-bar" role="progressbar" style="width:@(Total==0?0:(Done*100/Total))%">
+            @(Total==0?0:(Done*100/Total))%
+        </div>
+    </div>
+}
+
+@if (Report is not null)
+{
+    <hr />
+    <h4>Résultats</h4>
+    <p>
+        CIDR: <b>@Report.Cidr</b><br />
+        Début: @Report.StartedAt<br />
+        Fin: @Report.EndedAt
+    </p>
+
+    <h5>Antenne(s) détectée(s) AirOS : @Report.Hosts.Count(h => h.IsAirOS)</h5>
+
+    <table class="table table-sm table-striped">
+        <thead>
+            <tr>
+                <th>IP</th>
+                <th>Ping</th>
+                <th>HTTP</th>
+                <th>AirOS</th>
+                <th>Preuves</th>
+                <th></th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var h in Report.Hosts)
+            {
+                <tr>
+                    <td>@h.Ip</td>
+                    <td>
+                        @(h.Ping.Attempted ? (h.Ping.Success ? $"OK ({h.Ping.RoundtripMs} ms)" : $"Échec ({h.Ping.Status})") : "-")
+                    </td>
+                    <td>
+                        @(h.Http.Attempted ? (h.Http.StatusCode?.ToString() ?? "Erreur") : "-")
+                    </td>
+                    <td>
+                        @if (h.IsAirOS)
+                        {
+                            <span class="badge bg-success">Oui</span>
+                        }
+                        else
+                        {
+                            <span class="badge bg-secondary">Non</span>
+                        }
+                    </td>
+                    <td>@string.Join("; ", h.Evidence)</td>
+                    <td><button class="btn btn-link" @onclick="() => Toggle(h.Ip)">Détails</button></td>
+                </tr>
+
+                @if (ExpandedIp == h.Ip)
+                {
+                    <tr>
+                        <td colspan="6">
+                            <pre style="white-space:pre-wrap">@Serialize(h)</pre>
+                        </td>
+                    </tr>
+                }
+            }
+        </tbody>
+    </table>
+}
+
+@code {
+    private string Cidr = "192.168.2.0/24";
+    private int PingTimeoutMs = 750;
+    private int HttpTimeoutMs = 1500;
+    private int MaxConcurrency = 64;
+
+    private bool IsRunning;
+    private int Done;
+    private int Total;
+    private string? CurrentIp;
+
+    private ScanReport? Report;
+    private CancellationTokenSource? Cts;
+    private string? ExpandedIp;
+
+    private async Task StartScan()
+    {
+        _logger.LogInformation("StartScan was cliked");
+
+        Report = null;
+        ExpandedIp = null;
+        IsRunning = true;
+        Done = 0;
+        Total = 0;
+        CurrentIp = null;
+
+        Cts = new CancellationTokenSource();
+
+        var options = new ScanOptions(
+            PingTimeoutMs: PingTimeoutMs,
+            HttpTimeoutMs: HttpTimeoutMs,
+            MaxConcurrency: MaxConcurrency
+        );
+
+        var progress = new Progress<(int done, int total, string? ip)>(p =>
+        {
+            Done = p.done;
+            Total = p.total;
+            CurrentIp = p.ip;
+            StateHasChanged();
+        });
+
+        try
+        {
+            _logger.LogInformation("Starting scan");
+            Report = await Scanner.ScanAsync(Cidr, options, progress, Cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            // scan annulé
+        }
+        finally
+        {
+            IsRunning = false;
+            _logger.LogInformation("Start scan clic event is done");
+        }
+    }
+
+    private void CancelScan() => Cts?.Cancel();
+
+    private void Toggle(string ip) => ExpandedIp = ExpandedIp == ip ? null : ip;
+
+    private static string Serialize(object o)
+        => System.Text.Json.JsonSerializer.Serialize(o, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+
+    private async Task ExportJson()
+    {
+        if (Report is null) return;
+        var json = System.Text.Json.JsonSerializer.Serialize(Report, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        await JS.InvokeVoidAsync("downloadText", $"airos-scan-{DateTimeOffset.Now:yyyyMMdd-HHmmss}.json", json);
+    }
+}
