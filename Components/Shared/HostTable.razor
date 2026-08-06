@@ -1,0 +1,236 @@
+@using AirOSDiscovery.Models
+@using AirOSDiscovery.Services
+@inject IDeviceNotes Notes
+@inject IJSRuntime JS
+
+<div class="d-flex flex-wrap gap-3 align-items-center mb-2">
+    <div class="btn-group btn-group-sm" role="group" aria-label="Filtrer les hôtes">
+        @foreach (var mode in Enum.GetValues<Filter>())
+        {
+            <button type="button"
+                    class="btn @(Mode == mode ? "btn-primary" : "btn-outline-primary")"
+                    @onclick="() => Mode = mode">
+                @Label(mode)
+            </button>
+        }
+    </div>
+
+    <input class="form-control form-control-sm" style="max-width:22rem"
+           placeholder="Rechercher une IP, une MAC, un modèle, une annotation…"
+           @bind="Search" @bind:event="oninput" />
+
+    <span class="text-muted small">
+        @Hosts.Count(h => h.IsDetected) reconnu(s) ·
+        @Hosts.Count(h => h.Responded) ayant répondu ·
+        @Hosts.Count balayé(s)
+    </span>
+</div>
+
+@if (Visible.Count == 0)
+{
+    <p class="text-muted fst-italic">Aucun hôte ne correspond à ce filtre.</p>
+}
+else
+{
+    <div class="table-responsive">
+        <table class="table table-sm table-striped align-middle">
+            <thead>
+                <tr>
+                    <th>IP</th>
+                    <th>Équipement</th>
+                    <th>MAC</th>
+                    <th>Ping</th>
+                    <th>Ports</th>
+                    <th>HTTP</th>
+                    <th>Preuves</th>
+                    @if (Editable)
+                    {
+                        <th style="min-width:10rem">Annotation</th>
+                    }
+                    <th></th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var host in Visible)
+                {
+                    <tr @key="host.Ip">
+                        <td class="text-nowrap">
+                            <span class="font-monospace">@host.Ip</span>
+                        </td>
+
+                        <td>
+                            @if (host.IsAirOS)
+                            {
+                                <span class="badge bg-success">AirOS</span>
+                            }
+                            else if (host.IsDetected)
+                            {
+                                <span class="badge bg-info text-dark">@host.Product</span>
+                            }
+                            else if (host.Responded)
+                            {
+                                <span class="badge bg-secondary">Inconnu</span>
+                            }
+
+                            @if (host.Hostname is not null || host.Model is not null || host.Firmware is not null)
+                            {
+                                <div class="small text-muted">
+                                    @string.Join(" · ", new[] { host.Hostname, host.Model, host.Firmware }
+                                        .Where(v => !string.IsNullOrWhiteSpace(v)))
+                                </div>
+                            }
+                        </td>
+
+                        <td class="text-nowrap small">
+                            @if (host.Mac is not null)
+                            {
+                                <span class="font-monospace">@host.Mac</span>
+                                @if (host.Vendor is not null)
+                                {
+                                    <div class="text-muted">@host.Vendor</div>
+                                }
+                            }
+                            else
+                            {
+                                <span class="text-muted">—</span>
+                            }
+                        </td>
+
+                        <td class="text-nowrap small">
+                            @if (!host.Ping.Attempted)
+                            {
+                                <span class="text-muted">—</span>
+                            }
+                            else if (host.Ping.Success)
+                            {
+                                <text>@host.Ping.RoundtripMs ms</text>
+                            }
+                            else
+                            {
+                                <span class="text-muted" title="@host.Ping.Status">Aucune réponse</span>
+                            }
+                        </td>
+
+                        <td class="text-nowrap small font-monospace">
+                            @(host.Tcp.AnyOpen ? string.Join(", ", host.Tcp.OpenPorts) : "—")
+                        </td>
+
+                        <td class="text-nowrap small">
+                            @if (host.Http.StatusCode is { } status)
+                            {
+                                <text>@status</text>
+                                @if (host.Http.IsHttps)
+                                {
+                                    <span class="text-muted"> (HTTPS)</span>
+                                }
+                            }
+                            else
+                            {
+                                <span class="text-muted">—</span>
+                            }
+                        </td>
+
+                        <td class="small">@string.Join(" ; ", host.Evidence)</td>
+
+                        @if (Editable)
+                        {
+                            <td>
+                                <input class="form-control form-control-sm"
+                                       placeholder="Site, poteau, client…"
+                                       value="@host.Note"
+                                       @onchange="e => SaveNoteAsync(host, e.Value?.ToString())" />
+                            </td>
+                        }
+
+                        <td class="text-nowrap">
+                            @if (host.Responded)
+                            {
+                                <a class="btn btn-sm btn-outline-primary" href="@host.AdminUrl"
+                                   target="_blank" rel="noopener" title="Ouvrir l'interface d'administration">Ouvrir</a>
+                            }
+                            <button class="btn btn-sm btn-outline-secondary" title="Copier l'adresse IP"
+                                    @onclick="() => CopyAsync(host.Ip)">Copier</button>
+                            <button class="btn btn-sm btn-link" @onclick="() => Toggle(host.Ip)">
+                                @(ExpandedIp == host.Ip ? "Replier" : "Détails")
+                            </button>
+                        </td>
+                    </tr>
+
+                    @if (ExpandedIp == host.Ip)
+                    {
+                        <tr @key="@($"{host.Ip}-details")">
+                            <td colspan="@(Editable ? 9 : 8)">
+                                <pre class="small mb-0" style="white-space:pre-wrap">@Serialize(host)</pre>
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </div>
+}
+
+@code {
+    private enum Filter { AyantRepondu, Reconnus, Tous }
+
+    [Parameter, EditorRequired]
+    public IReadOnlyList<HostReport> Hosts { get; set; } = [];
+
+    /// <summary>Faux pour un rapport rechargé depuis l'historique, dont on ne réécrit pas les annotations.</summary>
+    [Parameter]
+    public bool Editable { get; set; } = true;
+
+    private Filter Mode = Filter.AyantRepondu;
+    private string Search = "";
+    private string? ExpandedIp;
+
+    private List<HostReport> Visible => Hosts
+        .Where(h => Mode switch
+        {
+            Filter.Reconnus => h.IsDetected,
+            Filter.AyantRepondu => h.Responded,
+            _ => true
+        })
+        .Where(Matches)
+        .ToList();
+
+    private bool Matches(HostReport host)
+    {
+        if (string.IsNullOrWhiteSpace(Search)) return true;
+
+        var needle = Search.Trim();
+        return new[] { host.Ip, host.Mac, host.Vendor, host.Product, host.Model, host.Firmware, host.Hostname, host.Note }
+            .Any(field => field?.Contains(needle, StringComparison.OrdinalIgnoreCase) == true);
+    }
+
+    private static string Label(Filter mode) => mode switch
+    {
+        Filter.Reconnus => "Reconnus",
+        Filter.AyantRepondu => "Ayant répondu",
+        _ => "Tous"
+    };
+
+    private void Toggle(string ip) => ExpandedIp = ExpandedIp == ip ? null : ip;
+
+    private async Task SaveNoteAsync(HostReport host, string? note)
+    {
+        host.Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
+        if (Editable) await Notes.SetAsync(host, note);
+    }
+
+    private async Task CopyAsync(string text)
+    {
+        try
+        {
+            await JS.InvokeVoidAsync("copyText", text);
+        }
+        catch (JSException)
+        {
+            // Le presse-papiers peut être refusé par le navigateur ; l'IP reste sélectionnable.
+        }
+    }
+
+    private static string Serialize(object value)
+        => System.Text.Json.JsonSerializer.Serialize(value,
+            new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+}

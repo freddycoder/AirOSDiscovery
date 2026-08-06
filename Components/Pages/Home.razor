@@ -1,16 +1,21 @@
 @page "/"
+@using AirOSDiscovery.Models
 
 <PageTitle>AirOSDiscovery</PageTitle>
 
-<h1>AirOSDiscovery</h1>
+<div class="d-flex justify-content-between align-items-baseline flex-wrap">
+    <h1>AirOSDiscovery</h1>
+    <span class="text-muted small">version @AppInfo.Version</span>
+</div>
 
 <p class="lead">
-    Balayage d'une plage IPv4 pour repérer les équipements Ubiquiti exécutant AirOS
-    et exporter les preuves de détection.
+    Balayage d'une plage IPv4 pour repérer les équipements Ubiquiti exécutant AirOS,
+    avec les preuves de détection, l'historique des passages et l'export du rapport.
 </p>
 
 <p>
     <a class="btn btn-primary btn-lg" href="airos-scan">Lancer un scan</a>
+    <a class="btn btn-outline-secondary btn-lg" href="historique">Historique</a>
 </p>
 
 <hr />
@@ -18,42 +23,51 @@
 <h4>Comment fonctionne le scan</h4>
 
 <p>
-    Chaque adresse de la plage CIDR est traitée en parallèle (concurrence réglable).
-    Pour un hôte donné, l'outil envoie un ping, puis interroge <b>à la fois</b> le port
-    HTTP et le port HTTPS. Les diagnostics HTTPS sont retenus en priorité lorsqu'ils
-    aboutissent à un code de statut.
+    L'outil commence par diffuser une requête sur le <b>protocole de découverte Ubiquiti</b>
+    (UDP 10001) : les équipements du segment y répondent avec leur adresse MAC, leur nom d'hôte,
+    leur modèle et leur version de firmware, sans authentification et sans dépendre de l'interface
+    web.
 </p>
 
 <p>
-    Un ping en échec n'interrompt pas la suite : certains équipements AirOS ignorent
-    l'ICMP tout en exposant leur interface web. Les certificats auto-signés sont
-    acceptés et les redirections ne sont pas suivies, car la redirection est
+    Chaque adresse de la plage est ensuite traitée en parallèle : un ping, une <b>sonde TCP</b> sur
+    les ports 80, 443 et 22, puis les requêtes HTTP et HTTPS lorsque le port correspondant est
+    ouvert. Le diagnostic HTTPS est retenu en priorité dès qu'il produit un code de statut. Un ping
+    en échec n'interrompt rien : certains équipements ignorent l'ICMP tout en exposant leur
+    interface web.
+</p>
+
+<p>
+    L'<b>adresse MAC</b> des hôtes ayant répondu est enfin résolue via la table ARP : son préfixe
+    OUI identifie le fabricant même lorsque l'interface web reste inaccessible. Les certificats
+    auto-signés sont acceptés et les redirections ne sont pas suivies, car la redirection est
     elle-même un indice de détection.
 </p>
 
-<h4>Signatures recherchées</h4>
-
-<p>Un seul de ces indices suffit à marquer l'hôte comme AirOS :</p>
-
-<ul>
-    <li>un cookie <code>AIROS_SESSIONID</code> suivi de 32 caractères hexadécimaux ;</li>
-    <li>un en-tête <code>Location</code> redirigeant vers <code>/cookiechecker?uri=/</code> ;</li>
-    <li>la chaîne <code>AirOS</code> présente dans le corps de la réponse ;</li>
-    <li>la présence conjointe de <code>cache_images</code> et <code>main_top.png</code>.</li>
-</ul>
+<h4>Ce que l'outil reconnaît</h4>
 
 <p>
-    Chaque signature reconnue ajoute une preuve lisible au rapport. Seuls les premiers
-    4096 caractères du corps sont analysés : les marqueurs situés plus bas dans la page
-    ne déclenchent pas de détection.
+    Un seul indice suffit à reconnaître un produit : cookie <code>AIROS_SESSIONID</code>,
+    redirection vers <code>/cookiechecker?uri=/</code>, marqueurs <code>AirOS</code> ou
+    <code>cache_images</code>/<code>main_top.png</code> dans la page, firmware de plateforme AirOS
+    annoncé par la découverte. D'autres constructeurs sont couverts — RouterOS, UniFi, EdgeOS,
+    Cambium, TP-Link Pharos — afin qu'aucun équipement bien vivant n'apparaisse simplement comme
+    inconnu.
+</p>
+
+<p>
+    Chaque signature reconnue ajoute une preuve lisible au rapport, ce qui permet de vérifier
+    <i>pourquoi</i> un hôte a été retenu. Seuls les premiers 4096 caractères du corps sont
+    analysés : les marqueurs situés plus bas dans la page ne déclenchent pas de détection.
 </p>
 
 <h4>Résultats</h4>
 
 <p>
-    Le rapport liste les hôtes triés par adresse IP, avec l'état du ping, le code HTTP,
-    le verdict AirOS et les preuves associées. Le détail complet de chaque hôte est
-    consultable ligne par ligne, et l'ensemble du rapport peut être exporté en JSON.
+    Les hôtes s'affichent au fur et à mesure du balayage, triés par adresse IP. Chaque ligne
+    permet d'ouvrir l'interface d'administration de l'équipement, de copier son adresse et de lui
+    attacher une annotation qui le suivra d'un balayage à l'autre. Le rapport s'exporte en JSON ou
+    en CSV, et chaque balayage est comparé au précédent effectué sur la même plage.
 </p>
 
 <div class="alert alert-warning">
