@@ -20,6 +20,7 @@
            @bind="Search" @bind:event="oninput" />
 
     <span class="text-muted small">
+        @Hosts.Count(h => h.IsAirOS) AirOS ·
         @Hosts.Count(h => h.IsDetected) reconnu(s) ·
         @Hosts.Count(h => h.Responded) ayant répondu ·
         @Hosts.Count balayé(s)
