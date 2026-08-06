@@ -1,7 +1,62 @@
-﻿@page "/"
+@page "/"
 
-<PageTitle>Home</PageTitle>
+<PageTitle>AirOSDiscovery</PageTitle>
 
-<h1>Hello, world!</h1>
+<h1>AirOSDiscovery</h1>
 
-Welcome to your new app.
+<p class="lead">
+    Balayage d'une plage IPv4 pour repérer les équipements Ubiquiti exécutant AirOS
+    et exporter les preuves de détection.
+</p>
+
+<p>
+    <a class="btn btn-primary btn-lg" href="airos-scan">Lancer un scan</a>
+</p>
+
+<hr />
+
+<h4>Comment fonctionne le scan</h4>
+
+<p>
+    Chaque adresse de la plage CIDR est traitée en parallèle (concurrence réglable).
+    Pour un hôte donné, l'outil envoie un ping, puis interroge <b>à la fois</b> le port
+    HTTP et le port HTTPS. Les diagnostics HTTPS sont retenus en priorité lorsqu'ils
+    aboutissent à un code de statut.
+</p>
+
+<p>
+    Un ping en échec n'interrompt pas la suite : certains équipements AirOS ignorent
+    l'ICMP tout en exposant leur interface web. Les certificats auto-signés sont
+    acceptés et les redirections ne sont pas suivies, car la redirection est
+    elle-même un indice de détection.
+</p>
+
+<h4>Signatures recherchées</h4>
+
+<p>Un seul de ces indices suffit à marquer l'hôte comme AirOS :</p>
+
+<ul>
+    <li>un cookie <code>AIROS_SESSIONID</code> suivi de 32 caractères hexadécimaux ;</li>
+    <li>un en-tête <code>Location</code> redirigeant vers <code>/cookiechecker?uri=/</code> ;</li>
+    <li>la chaîne <code>AirOS</code> présente dans le corps de la réponse ;</li>
+    <li>la présence conjointe de <code>cache_images</code> et <code>main_top.png</code>.</li>
+</ul>
+
+<p>
+    Chaque signature reconnue ajoute une preuve lisible au rapport. Seuls les premiers
+    4096 caractères du corps sont analysés : les marqueurs situés plus bas dans la page
+    ne déclenchent pas de détection.
+</p>
+
+<h4>Résultats</h4>
+
+<p>
+    Le rapport liste les hôtes triés par adresse IP, avec l'état du ping, le code HTTP,
+    le verdict AirOS et les preuves associées. Le détail complet de chaque hôte est
+    consultable ligne par ligne, et l'ensemble du rapport peut être exporté en JSON.
+</p>
+
+<div class="alert alert-warning">
+    À n'utiliser que sur des réseaux dont vous avez la responsabilité ou pour lesquels
+    vous disposez d'une autorisation explicite.
+</div>
