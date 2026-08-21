@@ -5,6 +5,27 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <BlazorDisableThrowNavigationException>true</BlazorDisableThrowNavigationException>
+
+    <Version>1.1.0</Version>
+    <Product>AirOSDiscovery</Product>
+    <Description>Balayage d'une plage IPv4 à la recherche d'équipements Ubiquiti AirOS.</Description>
+  </PropertyGroup>
+
+  <!--
+    Options de publication en exécutable autonome. Conditionnées au RuntimeIdentifier pour que
+    « dotnet build » et « dotnet run » restent des opérations ordinaires : elles ne s'appliquent
+    qu'à « dotnet publish -r <rid> ».
+
+    Le rognage (PublishTrimmed) reste désactivé : Blazor résout des composants par réflexion et
+    l'élagage casse le rendu de façon difficile à diagnostiquer.
+  -->
+  <PropertyGroup Condition="'$(RuntimeIdentifier)' != ''">
+    <PublishSingleFile>true</PublishSingleFile>
+    <SelfContained>true</SelfContained>
+    <PublishTrimmed>false</PublishTrimmed>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <EnableCompressionInSingleFile>true</EnableCompressionInSingleFile>
+    <SatelliteResourceLanguages>fr;en</SatelliteResourceLanguages>
   </PropertyGroup>
 
 </Project>

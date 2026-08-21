@@ -6,6 +6,10 @@
 
 main {
     flex: 1;
+    /* Sans min-width, un élément flex se dimensionne sur son contenu : le tableau de résultats,
+       large de nombreuses colonnes, poussait alors toute la page en défilement horizontal au lieu
+       de défiler dans son propre cadre .table-responsive. */
+    min-width: 0;
 }
 
 .sidebar {
@@ -53,6 +57,7 @@ main {
 
     .sidebar {
         width: 250px;
+        flex-shrink: 0;
         height: 100vh;
         position: sticky;
         top: 0;
